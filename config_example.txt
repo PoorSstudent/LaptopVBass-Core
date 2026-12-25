@@ -1,0 +1,16 @@
+# ==============================================================================
+# LaptopVBass 0.1.0-alpha — Equalizer APO Configuration Examples
+# Copy LaptopVBass.dll to: C:\Program Files\EqualizerAPO\VSTPlugins\LaptopVBass.dll
+# Ensure NT AUTHORITY\LOCAL SERVICE has Read & Execute (RX) permission on the DLL.
+# ==============================================================================
+
+# --- Option A: Simple All-in-One Mode (前级+后级, Default) ---
+# Mode=0 (Pre+Post), Cutoff=120 Hz, Bass=100%, Warmth=50%, BoxF0=240 Hz, Protect=-4.0 dBFS
+VSTPlugin: Library LaptopVBass.dll Mode 0 Cutoff 0.286 Bass 0.333 Warmth 0.500 BoxF0 0.226 Protect 0.778
+
+# --- Option B: Split Chain with Custom GraphicEQ in the Middle ---
+# Uncomment the 3 lines below (and comment Option A) if you want EQ between Pre-EQ VBS and Post-EQ Guard:
+#
+# VSTPlugin: Library LaptopVBass.dll Mode 0.5 Cutoff 0.286 Bass 0.333 Warmth 0.500
+# GraphicEQ: 20 -3.0; 100 3.0; 160 4.0; 500 -2.0; 1000 0.0; 4000 -1.5; 10000 0.0
+# VSTPlugin: Library LaptopVBass.dll Mode 1.0 BoxF0 0.226 Protect 0.778

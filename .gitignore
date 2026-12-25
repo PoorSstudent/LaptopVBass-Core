@@ -1,0 +1,18 @@
+# Rust & build artifacts
+/target/
+**/target/
+/dist/
+*.dll
+*.exe
+*.pdb
+*.exp
+*.lib
+*.a
+*.old
+*.tmp
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

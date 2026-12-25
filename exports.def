@@ -1,0 +1,4 @@
+LIBRARY LaptopVBass.dll
+EXPORTS
+    VSTPluginMain
+    main = VSTPluginMain
