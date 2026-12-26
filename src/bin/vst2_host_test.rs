@@ -255,9 +255,9 @@ fn main() {
         let can_bypass = disp(eff, EFF_CAN_DO, 0, 0, b"bypass\0".as_ptr() as *mut c_void, 0.0);
         let can_2x2 = disp(eff, EFF_CAN_DO, 0, 0, b"2in2out\0".as_ptr() as *mut c_void, 0.0);
         check(
-            "5. Metadata & capabilities (VST 2.4 / 0.1.0-alpha)",
+            "5. Metadata & capabilities (VST 2.4 / 0.2.2-alpha)",
             vst_ver == 2400
-                && vendor_ver == 100
+                && vendor_ver == 202
                 && eff_name == "LaptopVBass"
                 && !vendor.is_empty()
                 && !product.is_empty()
@@ -303,7 +303,7 @@ fn main() {
         let d_post = (*eff).initial_delay;
         check(
             "7. initialDelay sync across Mode changes @ 48 kHz",
-            d_all == 384 && d_pre == 192 && d_post == 192,
+            d_all == 528 && d_pre == 336 && d_post == 192,
             &format!("All={}, PreEQ={}, PostEQ={}", d_all, d_pre, d_post),
             &mut failures,
         );
@@ -430,7 +430,7 @@ fn main() {
                     && no_ceiling_row_ok
                     && !lang_btn.is_null()
                     && btn_zh == "English"
-                    && title_zh == "LaptopVBass 0.1.0-alpha — 笔记本虚拟低音"
+                    && title_zh == "LaptopVBass 0.2.2-alpha — 笔记本虚拟低音"
                     && footer_zh == "拖动滑块自动同步到 Equalizer APO"
                     && rows_zh_ok
                     && init_mode_txt == "前级+后级"
@@ -550,7 +550,7 @@ fn main() {
 
                     lang_toggle_ok = auto_before_toggle == auto_after_toggle
                         && (get_p(eff, PARAM_CUTOFF as i32) - fc_before_toggle).abs() < 1e-6
-                        && title_en == "LaptopVBass 0.1.0-alpha — Virtual Bass"
+                        && title_en == "LaptopVBass 0.2.2-alpha — Virtual Bass"
                         && footer_en == "Sliders sync automatically to Equalizer APO"
                         && btn_en == "中文"
                         && lbl0_en == "Mode"
@@ -589,7 +589,7 @@ fn main() {
                         && post_en_ok
                         && reen_ok
                         && io_cnt >= 1
-                        && (*eff).initial_delay == 384;
+                        && (*eff).initial_delay == 528;
                 }
             }
 
@@ -607,7 +607,7 @@ fn main() {
                     let p3 = GetWindow(parent, GW_CHILD);
                     let btn3 = GetDlgItem(p3, 150);
                     persist_ok = read_hwnd_text(GetDlgItem(p3, 500))
-                        == "LaptopVBass 0.1.0-alpha — Virtual Bass"
+                        == "LaptopVBass 0.2.2-alpha — Virtual Bass"
                         && read_hwnd_text(btn3) == "中文";
                     // Toggle back to Chinese default cleanly before closing
                     SendMessageW(p3, WM_COMMAND, 150, btn3 as LPARAM);
@@ -636,7 +636,7 @@ fn main() {
             );
         }
 
-        // Restore default Mi 10S All-in-One & resume cleanly for audio processing tests
+        // Restore default Compact All-in-One & resume cleanly for audio processing tests
         set_p(eff, PARAM_MODE as i32, 0.0);
         disp(eff, EFF_SET_PROGRAM, 0, 0, null_mut(), 0.0);
         disp(eff, EFF_MAINS_CHANGED, 0, 1, null_mut(), 0.0);

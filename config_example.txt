@@ -1,5 +1,5 @@
 # ==============================================================================
-# LaptopVBass 0.1.0-alpha — Equalizer APO Configuration Examples
+# LaptopVBass 0.2.2-alpha — Equalizer APO Configuration Examples
 # Copy LaptopVBass.dll to: C:\Program Files\EqualizerAPO\VSTPlugins\LaptopVBass.dll
 # Ensure NT AUTHORITY\LOCAL SERVICE has Read & Execute (RX) permission on the DLL.
 # ==============================================================================

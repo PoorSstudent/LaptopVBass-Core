@@ -1,10 +1,12 @@
-# LaptopVBass
+# LaptopVBass-Core（LaptopVBass 算法）
 
 **Zero-dependency Win64 VST 2.4 virtual bass & micro-speaker protection plugin written in pure Rust (`f64` DSP), built for Equalizer APO and laptop speakers.**
 
 **零外部依赖的纯 Rust（`f64` 内部精度）Win64 VST 2.4 笔记本虚拟低音与扬声器保护插件，专为 Equalizer APO 与笔记本微型扬声器设计。**
 
-> **Status / 当前版本：`0.1.0-alpha`** — Active algorithm research & iteration. / 算法持续演进中的早期版本。
+> **Status / 当前版本：`0.2.2-alpha`** — Active algorithm research & iteration. / 算法持续演进中。
+>
+> 💡 **想要开箱即用的图形控制台、15 段 EQ 与自动校准？** 请使用配套桌面客户端 👉 **[`PoorSstudent/LaptopVBass`](https://github.com/PoorSstudent/LaptopVBass)**。
 
 ---
 
@@ -20,7 +22,7 @@
 
 ## 快速安装 / Quick Install (Equalizer APO)
 
-1. 从 [Releases](https://github.com/PoorSstudent/LaptopVBass/releases) 下载最新的 `LaptopVBass.dll`（或参考下方自行编译）。
+1. 从 [Releases](https://github.com/PoorSstudent/LaptopVBass-Core/releases) 下载最新的 `LaptopVBass.dll`（或参考下方自行编译）。
 2. 将 `LaptopVBass.dll` 复制到 Equalizer APO 插件目录：
    ```text
    C:\Program Files\EqualizerAPO\VSTPlugins\LaptopVBass.dll
@@ -44,14 +46,14 @@
 如果你在使用支持终端操作的 AI Agent（如 Antigravity、Claude Code、Codex、Cursor 等），可以直接复制下面这段提示词发给它，让它帮你完成下载、权限配置、防串联检查与静默验收：
 
 ````markdown
-请帮我在当前 Windows 64 位电脑上安全安装并配置 LaptopVBass（https://github.com/PoorSstudent/LaptopVBass），严格按以下步骤执行：
+请帮我在当前 Windows 64 位电脑上安全安装并配置 LaptopVBass 算法（https://github.com/PoorSstudent/LaptopVBass-Core），严格按以下步骤执行：
 
 1. **环境检查与备份**
    - 检查 `C:\Program Files\EqualizerAPO\` 是否已安装 Equalizer APO；若未安装，先停下来指导我安装 Equalizer APO 再继续。
    - 若已存在 `C:\Program Files\EqualizerAPO\config\config.txt`，先完整备份到桌面或同级备份文件，绝不直接覆盖丢失我原有的 EQ。
 
 2. **获取并校验 `LaptopVBass.dll`**
-   - 从 `https://github.com/PoorSstudent/LaptopVBass/releases/latest` 下载最新的 `LaptopVBass.dll` 与 `SHA256SUMS.txt` 并校验 SHA-256（若网络受限或无预编译包，可克隆仓库并用 `cargo build --release --lib` 本地编译）。
+   - 从 `https://github.com/PoorSstudent/LaptopVBass-Core/releases/latest` 下载最新的 `LaptopVBass.dll` 与 `SHA256SUMS.txt` 并校验 SHA-256（若网络受限或无预编译包，可克隆仓库并用 `cargo build --release --lib` 本地编译）。
    - 通过标准管理员权限（UAC）复制到 `C:\Program Files\EqualizerAPO\VSTPlugins\LaptopVBass.dll`，并执行：
      `icacls "C:\Program Files\EqualizerAPO\VSTPlugins\LaptopVBass.dll" /grant "NT AUTHORITY\LOCAL SERVICE:(RX)" /grant "BUILTIN\Users:(RX)"`
 
@@ -102,7 +104,7 @@ cargo build --release --bins
 New-Item -ItemType Directory -Path dist -Force | Out-Null
 Copy-Item target\release\laptop_vbass.dll dist\LaptopVBass.dll -Force
 
-# 3. 运行 21 项离线 DSP 验证套件（100% 静默）
+# 3. 运行 24 项离线 DSP 验证套件（100% 静默）
 .\target\release\dsp_verify.exe
 
 # 4. 运行 13 项 Win64 VST2 宿主与 Win32 UI 端到端测试

@@ -1,4 +1,4 @@
-//! LaptopVBass 0.1.0-alpha Win64 VST 2.4 Plugin (Equalizer APO 1.4.2 native host compatible).
+//! LaptopVBass Win64 VST 2.4 Plugin (Equalizer APO 1.4.2 native host compatible).
 //! Zero external crates, static CRT (+crt-static), lock-free atomic parameter bridge, RT-safe f64 DSP.
 
 pub mod dsp;
@@ -24,7 +24,7 @@ pub fn compute_initial_delay_samples(sample_rate: f64, mode: StageMode) -> i32 {
     } else {
         48000.0
     };
-    let d_dry = ((0.004 * fs).round() as usize).min(2047);
+    let d_dry = ((0.0070 * fs).round() as usize).min(2047);
     let l_exc = (2 * ((0.001 * fs).round() as usize)).clamp(4, 508);
     let w_tot_tp = (((0.00190 * fs).round() as usize) | 1).clamp(9, 499);
     let d_tp = 5 + w_tot_tp;
@@ -388,7 +388,7 @@ unsafe extern "C" fn vst_dispatcher(
             1
         }
         EFF_GET_PRODUCT_STRING => {
-            write_c_str(ptr, 64, "LaptopVBass 0.1.0-alpha");
+            write_c_str(ptr, 64, "LaptopVBass 0.2.2-alpha");
             1
         }
         EFF_GET_VENDOR_VERSION => PLUGIN_VERSION as isize,
