@@ -74,11 +74,16 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           $isPre = $tag -match "(alpha|beta|rc)"
           $assets = @($env:ZIP_NAME, "dist/LaptopVBass.dll", "SHA256SUMS.txt")
-          gh release view $tag >$null 2>&1
-          if ($LASTEXITCODE -eq 0) {
+          $PSNativeCommandUseErrorActionPreference = $false
+          $ErrorActionPreference = "Continue"
+          gh release view $tag 2>&1 | Out-Null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = "Stop"
+          if ($exists) {
             gh release upload $tag @assets --clobber
           } else {
-            $args = @("release", "create", $tag) + $assets + @("--title", "LaptopVBass-Core $tag", "--generate-notes")
-            if ($isPre) { $args += "--prerelease" }
-            gh @args
+            $ghArgs = @("release", "create", $tag) + $assets + @("--title", "LaptopVBass-Core $tag", "--generate-notes")
+            if ($isPre) { $ghArgs += "--prerelease" }
+            gh @ghArgs
           }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
