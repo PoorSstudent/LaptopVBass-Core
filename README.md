@@ -10,13 +10,54 @@
 
 ---
 
-## 核心特性 / Key Features
+## 算法架构与参考文献 / Algorithms & References
 
-- **零依赖纯 Rust**：内部 `f64` 精度，固定 `8 ms` 延迟，单核 `< 1%` CPU，自带轻量中英界面。
-- **心理声学虚拟低音**：针对笔记本小喇叭低频滚降，通过缺失基频与低波峰谐波合成补足低音听感。
-- **人声与慢歌防误触**：自动区分鼓点/贝斯与纯人声，听抒情歌、播客、独奏钢琴时保持干净不浑浊。
-- **微型喇叭防破音**：低频独立冲程限制、热保护与 `-1.0 dBTP` 真峰值限幅，保护喇叭且不压人声。
-- **灵活串联**：默认`前级+后级`一体运行，也可拆成前级、后级夹入自定义 EQ。
+全链路基于**零外部依赖纯 Rust（内部 `f64` 精度、音频线程零堆分配、RAII FTZ/DAZ 防非规格化数）**实现，固定 DSP 延迟 `11.00 ms`（`Pre-EQ 7.00 ms` + `Post-EQ 4.00 ms`），单核 `< 1%` CPU，支持一体运行或前后拆分夹入自定义 EQ：
+
+1. **双子带阻尼解析相量虚拟低音与正交低波峰相位（Dual-Subband Damped Analytic-Phasor VBS & QuadPhase）**
+   - 利用 2 节 1 阶全通 IIR Hilbert 正交对构造解析信号 $z = x_r + j x_i$，以阻尼归一化复数乘方代数合成 `H2–H5` 偶/奇次谐波（零直流偏置、无小信号死区失真）。
+   - 将低频划分为深低音子带（`26 Hz` 起 4 阶 Chebyshev-II 低通）与上低音子带（`58–122 Hz` 平滑交叉），并采用正交低波峰相位（`QuadPhase`），相比零相位余弦可降低 `3.2–4.6 dB` 波峰因数以换取更高洁净声压裕量；结合 `ISO 226` 等响度律在小音量下维持低频听感平衡。
+   - **参考文献**：Plomp (1967) [1]、Ritsma (1967) [2]、Terhardt (1974) [3]、Schroeder (1970) [4]、Larsen & Aarts (2004) [5]、Oo & Gan (2010) [6]、ISO 226 [7]。
+
+2. **并行侧链语境门控、复音互调抑制与 4 阶抗泄漏滤波（Context-Aware Sidechain, Polyphonic IMD Guard & LR4 Anti-Spill）**
+   - 零延迟并行侧链（`28–80 Hz` 6 阶 Chebyshev-II 深低音锚点 + `120 ms` 节拍保持 + `380–1600 Hz` 人声共振峰/鼻音监测）自动区分鼓点/贝斯与纯人声、播客及独奏钢琴。
+   - 结合复音拍频互调压制（IMD Guard）、原生泛音残差避让（Residual Harmonic Deficit Guard）与 4 阶 Linkwitz-Riley（LR4，`275–340 Hz`）陡峭后级低通，显著削减中频向上掩蔽（Upward Spread of Masking）与和弦互调浑浊感。
+   - **参考文献**：Zwicker & Fastl (2007) [8]、Schroeder, Atal & Hall (1979) [9]、Linkwitz (1976) [10]。
+
+3. **阶次差分谐波衰减、底鼓瞬态激励与因果起音对齐（Differential Harmonic Decay & Percussive Time Alignment）**
+   - 在双子带上采用双时间常数差分起音检测，使 `H2 / H3 / H4 / H5` 按阶次递减时间常数衰减（`34 / 16 / 10 / 6.5 ms`，呈现“起音清脆、延音温润”的乐器亮度包络），配合音符间微静音弹性、独立 `55–148 Hz` 底鼓瞬态激励分支及零损失相对湿声峰值守卫（`1.35×` 抑制多支路同相尖峰）。
+   - 干声施加 `7.00 ms` 因果延时与合成低音起音凝聚对齐，全程零预振铃（Zero Pre-ringing）且严控群延迟处于低频可听阈值以内。
+   - **参考文献**：Beauchamp (1982) [11]、Tilgner / SPL (1998) [12]、Blauert & Laws (1978) [13]、Liski, Mäkivirta & Välimäki (2021) [14]。
+
+4. **因果冲程感知动态真基频延伸（Excursion-Aware Dynamic Fundamental Extension）**
+   - 依据闭箱扬声器二阶振膜位移传递函数 $H_x(z; f_{\text{box}})$ 实时估算物理冲程裕量，在中低音量下于分频点附近温和释放扬声器真实物理低频下潜，逼近机械冲程上限时平滑回退交由虚拟低音承接。
+   - **参考文献**：Small (1972) [15]、Klippel (2006) & IEC 62458 [16]。
+
+5. **三级扬声器物理保护与 `4×` 多相真峰值砖墙限幅（Split-Band Excursion, RMS Thermal & 4× Polyphase True-Peak Limiter）**
+   - **Stage 4A（LF 独立冲程保护，`2.00 ms` 前瞻）**：`10 Hz` 直流阻断 + 互补 LR4 分频，仅对低频段施加双模型位移限幅，人声与高频不产生抽吸。
+   - **Stage 4B（慢速 RMS 热保护，$\tau = 2.0\text{ s}$）**：限制长时持续高能量低频输入，保护微型扬声器音圈。
+   - **Stage 4C（`4×` 多相 49-Tap Kaiser 真峰值砖墙限幅，`2.00 ms` 前瞻，`-1.0 dBTP`）**：抑制采样间过冲（Inter-Sample Peaks），避免触发 Windows 系统 `CAudioLimiter` 抽吸。
+   - **参考文献**：Small (1972) [15]、Klippel (2006) & IEC 62458 [16]、ITU-R BS.1770-4 [17]。
+
+### 参考文献 / References
+
+1. R. Plomp, *"Pitch of Complex Tones,"* J. Acoust. Soc. Am., vol. 41, no. 6, pp. 1526–1533, 1967.
+2. R. J. Ritsma, *"Frequencies Dominant in the Perception of the Pitch of Complex Sounds,"* J. Acoust. Soc. Am., vol. 42, no. 1, pp. 191–198, 1967.
+3. E. Terhardt, *"Pitch, Consonance, and Harmony,"* J. Acoust. Soc. Am., vol. 55, no. 5, pp. 1061–1069, 1974.
+4. M. R. Schroeder, *"Synthesis of Low-Peak-Factor Signals and Binary Sequences with Low Autocorrelation,"* IEEE Trans. Info. Theory, vol. IT-16, no. 1, pp. 85–89, Jan. 1970.
+5. E. Larsen and R. M. Aarts, *Audio Bandwidth Extension: Application of Psychoacoustics, Signal Processing and Loudspeaker Design*, Wiley, 2004.
+6. N. Oo and W.-S. Gan, *"Analytical and Perceptual Evaluation of Nonlinear Devices for Virtual Bass System,"* Audio Engineering Society (AES) 128th Convention, 2010.
+7. ISO 226:2003 / 2023, *Acoustics — Normal Equal-Loudness-Level Contours*.
+8. E. Zwicker and H. Fastl, *Psychoacoustics: Facts and Models*, 3rd ed., Springer, 2007.
+9. M. R. Schroeder, B. S. Atal, and J. L. Hall, *"Optimizing Digital Speech Coders by Exploiting Masking Properties of the Human Ear,"* J. Acoust. Soc. Am., vol. 66, no. 6, pp. 1647–1652, 1979.
+10. S. H. Linkwitz, *"Active Crossover Networks for Noncoincident Drivers,"* J. Audio Eng. Soc., vol. 24, no. 1, pp. 2–8, Jan./Feb. 1976.
+11. J. W. Beauchamp, *"Synthesis by Spectral Amplitude and 'Brightness' Matching of Analyzed Musical Instrument Tones,"* J. Audio Eng. Soc., vol. 30, no. 6, pp. 396–406, 1982.
+12. R. Tilgner (SPL), *"Differential Envelope Technology — Transient Designer,"* US Patent 6,078,668, 1998.
+13. J. Blauert and P. Laws, *"Group Delay Distortions in Electroacoustical Systems,"* J. Acoust. Soc. Am., vol. 63, no. 5, pp. 1478–1483, 1978.
+14. J. Liski, A. Mäkivirta, and V. Välimäki, *"Audibility of Group Delay in Bass & Midrange Equalizers,"* J. Audio Eng. Soc., vol. 69, no. 7/8, 2021.
+15. R. H. Small, *"Closed-Box Loudspeaker Systems—Part I: Analysis,"* J. Audio Eng. Soc., vol. 20, no. 10, pp. 798–808, Dec. 1972.
+16. W. Klippel, *"Tutorial: Loudspeaker Nonlinearities—Causes, Parameters, Symptoms,"* J. Audio Eng. Soc., vol. 54, no. 10, pp. 907–939, Oct. 2006; and IEC 62458 (*Measurement of Large Signal Parameters*).
+17. ITU-R Recommendation BS.1770-4, *Algorithms to Measure Audio Programme Loudness and True-Peak Audio Level*, International Telecommunication Union, 2015.
 
 ---
 
