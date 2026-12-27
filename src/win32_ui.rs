@@ -47,8 +47,8 @@ static UI_LANG_EN: AtomicBool = AtomicBool::new(false);
 static ACTIVE_EDITORS: AtomicUsize = AtomicUsize::new(0);
 
 // Bilingual UI strings (VST2 effGetParamName ASCII keys remain 100% unchanged in dsp.rs!)
-const UI_TITLE_ZH: &str = "LaptopVBass 0.2.2-alpha — 笔记本虚拟低音";
-const UI_TITLE_EN: &str = "LaptopVBass 0.2.2-alpha — Virtual Bass";
+const UI_TITLE_ZH: &str = "LaptopVBass 0.2.4-alpha — 笔记本虚拟低音";
+const UI_TITLE_EN: &str = "LaptopVBass 0.2.4-alpha — Virtual Bass";
 
 const UI_LANG_BTN_WHEN_ZH: &str = "English";
 const UI_LANG_BTN_WHEN_EN: &str = "中文";

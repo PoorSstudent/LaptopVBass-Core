@@ -5,7 +5,7 @@ use core::ffi::{c_char, c_void};
 
 pub const VST_MAGIC: i32 = 0x5673_7450; // 'VstP'
 pub const PLUGIN_UNIQUE_ID: i32 = 0x4C56_4273; // 'LVBs'
-pub const PLUGIN_VERSION: i32 = 202; // v0.2.2-alpha (Pure Scheme A Ultimate)
+pub const PLUGIN_VERSION: i32 = 204; // v0.2.4-alpha (V24_Champ_C_p4)
 
 // AEffect flags (effFlagsProgramChunks = 1 << 5 is explicitly NOT set so EqAPO writes readable config.txt lines)
 pub const EFF_FLAGS_HAS_EDITOR: i32 = 1 << 0;

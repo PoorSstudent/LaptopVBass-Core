@@ -74,6 +74,9 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           $isPre = $tag -match "(alpha|beta|rc)"
           $assets = @($env:ZIP_NAME, "dist/LaptopVBass.dll", "SHA256SUMS.txt")
+          Start-Process -FilePath git -ArgumentList @("for-each-ref", "--format=%(contents)", "refs/tags/$tag") -RedirectStandardOutput release_notes.md -NoNewWindow -Wait
+          $notesText = if (Test-Path release_notes.md) { [System.IO.File]::ReadAllText((Resolve-Path release_notes.md), [System.Text.Encoding]::UTF8).Trim() } else { "" }
+          $hasNotes = -not [string]::IsNullOrWhiteSpace($notesText)
           $PSNativeCommandUseErrorActionPreference = $false
           $ErrorActionPreference = "Continue"
           gh release view $tag 2>&1 | Out-Null
@@ -81,8 +84,14 @@ jobs:
           $ErrorActionPreference = "Stop"
           if ($exists) {
             gh release upload $tag @assets --clobber
+            if ($hasNotes) { gh release edit $tag --notes-file release_notes.md }
           } else {
-            $ghArgs = @("release", "create", $tag) + $assets + @("--title", "LaptopVBass-Core $tag", "--generate-notes")
+            $ghArgs = @("release", "create", $tag) + $assets + @("--title", "LaptopVBass-Core $tag")
+            if ($hasNotes) {
+              $ghArgs += @("--notes-file", "release_notes.md")
+            } else {
+              $ghArgs += "--generate-notes"
+            }
             if ($isPre) { $ghArgs += "--prerelease" }
             gh @ghArgs
           }

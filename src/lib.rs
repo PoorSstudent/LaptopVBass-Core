@@ -388,7 +388,7 @@ unsafe extern "C" fn vst_dispatcher(
             1
         }
         EFF_GET_PRODUCT_STRING => {
-            write_c_str(ptr, 64, "LaptopVBass 0.2.2-alpha");
+            write_c_str(ptr, 64, "LaptopVBass 0.2.4-alpha");
             1
         }
         EFF_GET_VENDOR_VERSION => PLUGIN_VERSION as isize,

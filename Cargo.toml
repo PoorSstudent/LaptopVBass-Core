@@ -1,6 +1,6 @@
 [package]
 name = "laptop_vbass"
-version = "0.2.2-alpha"
+version = "0.2.4-alpha"
 edition = "2021"
 license = "MIT"
 description = "LaptopVBass universal low-latency laptop virtual bass and micro-speaker guard VST2"

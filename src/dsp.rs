@@ -1,11 +1,11 @@
-//! Exact f64 LaptopVBass v2.0.0 (NextGen-4) DSP Core (zero heap allocs, zero panics, RT-safe).
-//! Implements verified NextGen-4 universal laptop architecture across all 4 speaker classes (85..180 Hz):
-//!   - Cutoff in [80, 220] Hz, BoxF0 in [120, 650] Hz, fs in [32000, 192000] Hz, 8.00 ms fixed DSP latency
-//!   - Stage 0: Parallel 0 ms Sidechain (28-80 Hz 6th-order Cheby-II anchor + 220 ms rhythm memory + vocal/piano/nasal guards)
-//!   - Stage 1: Causal SAM Excursion-Aware True-Fundamental Extension (shared BW2_HP(f_open) + complementary LR4(fc)) + 4.00 ms delay
-//!   - Stage 2: Universal QuadPhase H2..H5 Dual-Subband + Kick Exciter + Frequency-Selective SAM Handoff
-//!   - Stage 3: Low-Dispersion BW2 Post-NLD Bandpass + Parametric Pitch-Dominance Peaking EQ
-//!   - Stage 4A: LF-Only Fullband Hybrid Excursion Limiter (f_prot = clamp(2.2*BoxF0, 550, 1300) Hz, 2.00 ms lookahead)
+//! Exact f64 LaptopVBass v0.2.4-alpha DSP Core (zero heap allocs, zero panics, RT-safe).
+//! Option A (V24_Champ_C_p4) micro-tuned lush body, punch & cleanliness:
+//!   - Cutoff in [80, 220] Hz, BoxF0 in [120, 650] Hz, fs in [32000, 192000] Hz, 11.00 ms fixed DSP latency
+//!   - Stage 0: Parallel 0 ms Sidechain (28-80 Hz 6th-order Cheby-II anchor + 120 ms rhythm memory + vocal/piano/nasal guards)
+//!   - Stage 1: Causal SAM Excursion-Aware True-Fundamental Extension (shared BW2_HP(f_open) + complementary LR4(fc)) + 7.00 ms delay
+//!   - Stage 2: Smooth 98-114 Hz Dual-Subband QuadPhase H2..H5 + vocal H4/H5 trim + Rhodes-safe Kick Exciter (m_frac^4, -48 dBFS) + SAM Handoff
+//!   - Stage 3: Wide Open BW2 Post-NLD Bandpass (0.80*fc .. 2.60*fc [320..410 Hz]) + +3.0 dB Pitch-Dominance EQ + 2.05x Wet Crest Guard
+//!   - Stage 4A: 10 Hz DC Blocker + LF-Only Fullband Hybrid Excursion Limiter (f_prot = clamp(2.2*BoxF0, 550, 1300) Hz, 2.00 ms lookahead)
 //!   - Stage 4B: Slow RMS Thermal Limiter (tau = 2.0 s)
 //!   - Stage 4C: 4x Polyphase Quarter-Rate 49-Tap Kaiser True-Peak Brickwall Limiter (2.00 ms @ 48 kHz)
 
@@ -1222,15 +1222,16 @@ const V20_DRY_TIGHT_MAX: f64 = 0.82;
 const V20_SAM_BOOST_SCALE: f64 = 0.35; // Gentle auxiliary physical fill (max +3.8 dB); VBS always >= 70% primary!
 const V20_SAM_G_MAX_CAP: f64 = 1.55;
 const V20_VBS_HANDOFF_FLOOR: f64 = 0.88; // Upper-bass VBS stays >= 88% even at whisper volume; deep sub stays 100%!
-const V13_B2_CAP_HZ: f64 = 122.0;
-const V13_B2_GAIN: f64 = 0.78;
-const V13_KICK_GAIN: f64 = 1.45;
+const V13_B2_CAP_HZ: f64 = 116.0;
+const V13_B2_GAIN: f64 = 1.00;
+const V13_KICK_GAIN: f64 = 1.52;
 const V13_NASAL_DUCK: f64 = 1.15;
-const V20_POST_LPF_MUL: f64 = 2.15;
-const V13_WET_SCALE: f64 = 1.78;
-const V22_WET_REL_CAP: f64 = 1.35;
+const V24_VOX_H45_FLOOR: f64 = 0.65; // Vocal-aware H4/H5-only trim (H2/H3 strictly 1.000!)
+const V20_POST_LPF_MUL: f64 = 2.60;
+const V13_WET_SCALE: f64 = 1.64;
+const V22_WET_REL_CAP: f64 = 2.05; // Re-centered for v0.2.4-alpha wide BW2 +3.0 dB Stage 3 (exact 1.000 steady zero-loss!)
 
-/// Fast, branchless, zero-libm exp(u) for micro-dynamics u in [-0.35, +0.25] (error < 4e-4 = 0.003 dB).
+/// Fast, branchless, zero-libm exp(u) for micro-dynamics u in [-0.35, +0.30] (error < 4e-4 = 0.003 dB).
 #[inline(always)]
 fn fast_exp_small(u: f64) -> f64 {
     1.0 + u * (1.0 + u * (0.5 + u * (1.0 / 6.0 + u * (1.0 / 24.0))))
@@ -1238,8 +1239,9 @@ fn fast_exp_small(u: f64) -> f64 {
 
 const E_GATE_B1: f64 = 3.981071705534973e-3; // 10^(-48/20)
 const E_GATE_B1_SQ: f64 = E_GATE_B1 * E_GATE_B1;
-const E_GATE_B2: f64 = 1.5848931924611134e-2; // 10^(-36/20)
-const E_GATE_B2_SQ: f64 = E_GATE_B2 * E_GATE_B2;
+const E_GATE_B2: f64 = 0.01; // 10^(-40/20) = -40 dBFS
+const E_GATE_B2_SQ: f64 = E_GATE_B2 * E_GATE_B2; // 10^(-40/10) = 1e-4
+const E_GATE_K_SQ: f64 = E_GATE_B1_SQ; // -48 dBFS kick-onset gate (keeps CoalLag <= 16 ms & Rhodes clean)
 
 pub struct DspEngine {
     fs: f64,
@@ -1342,13 +1344,14 @@ pub struct DspEngine {
     b1_micro_s: EnvAr1,
     b1_micro_pk: EnvAr1,
     b1_micro_sm: OnePole1,
+    b1_env_vox_h45: EnvAr1,
     //   Precomputed smooth unit-circle QuadPhase rotation scalars (0 trig in audio loop!)
     qp_c3: f64,
     qp_s3: f64,
     qp_c4: f64,
     qp_s4: f64,
 
-    //   Band 2: Upper Bass [58..min(fc, 122) Hz] paired [xm, xs] (Cheby2-4 HP + LR4 LP + full Q弹 elasticity!)
+    //   Band 2: Upper Bass [58..min(fc, 116) Hz] paired [xm, xs] (Cheby2-4 HP + LR4 LP + matched lush body)
     b2_hp: [BiquadTdf2Stereo; 2],
     b2_lp: [BiquadTdf2Stereo; 2],
     b2_em: OnePole1,
@@ -1375,10 +1378,10 @@ pub struct DspEngine {
     kick_e2: f64,
     kick_active: bool,
 
-    // Stage 3: Low-Dispersion BW2_HP + Steep 4th-order LR4 Anti-Vocal-Spill LPF (275..340 Hz) + +1.0 dB Anchor
-    //   + Zero-Loss Relative Wet Crest Guard (1.35x: exact 1.000 on steady bass, smoothly tames multi-branch spikes)
+    // Stage 3: Wide Open BW2_HP (0.80*fc, >=70) + BW2 Anti-Nasal LPF (2.60*fc, 320..410 Hz) + +3.0 dB Pitch-Dominance Anchor
+    //   + Zero-Loss Relative Wet Crest Guard (2.05x: exact 1.000 on steady bass, smoothly tames multi-branch spikes)
     post_hpf: BiquadTdf2,
-    post_lpf: [BiquadTdf2; 2],
+    post_lpf: BiquadTdf2,
     post_dom_pk: BiquadTdf2,
     wet_iso_cached: f64,
     wet_crest_in_env: EnvAr1,
@@ -1502,7 +1505,7 @@ impl DspEngine {
 
         // Stage 0 & Stage 1 envelopes:
         //   - LOCKED 4.0 ms deep-sub attack (protects Ballad/Podcast <= -88.5/-157 dBFS!), 120 ms release balances bounce & sustain!
-        //   - Fast anti-fatigue kick detector (1.5/28 vs 12/40 ms) cures 140 BPM double-kick collapse!
+        //   - Fast anti-fatigue kick detector (0.8/28 vs 12/40 ms) tightens kick snap & cures 140 BPM double-kick collapse!
         self.env_deep_m.configure(4.0, 120.0, fs);
         self.env_deep_s.configure(4.0, 120.0, fs);
         self.env_frm.configure(5.0, 85.0, fs);
@@ -1511,7 +1514,7 @@ impl DspEngine {
         self.env_dry_alpha.configure(4.0, 130.0, fs);
         self.env_sam_xbar.configure(2.0, 90.0, fs);
         self.env_sam_eta.configure(4.0, 120.0, fs);
-        self.env_dk_fast.configure(1.5, 28.0, fs);
+        self.env_dk_fast.configure(0.8, 28.0, fs);
         self.env_dk_slow.configure(12.0, 40.0, fs);
 
         // Exact fs-scaled delays:
@@ -1519,7 +1522,7 @@ impl DspEngine {
         self.d_dry_smp = ((0.0070 * fs).round() as usize).min(2047);
         self.dry_delay.set_delay(self.d_dry_smp);
 
-        // Stage 2 fixed-rate filters & detectors (Pure Scheme A Ultimate Champ1_Tight34: 34/16/10/6.5 ms!)
+        // Stage 2 fixed-rate filters & detectors (v0.2.4-alpha V24_Champ_C_p4: 60/20/11/7 ms differential decay)
         self.b1_hp1.design_hp1(26.0, fs);
         self.b1_em.configure(20.0, fs);
         self.b1_es.configure(20.0, fs);
@@ -1527,14 +1530,15 @@ impl DspEngine {
         self.b1_beat.configure(fs);
         self.b1_env_atk_f.configure(1.5, 28.0, fs);
         self.b1_env_atk_s.configure(12.0, 40.0, fs);
-        self.b1_env_h2.configure(1.0, 34.0, fs);
-        self.b1_env_h3.configure(1.0, 16.0, fs);
-        self.b1_env_h4.configure(1.0, 10.0, fs);
-        self.b1_env_h5.configure(1.0, 6.5, fs);
+        self.b1_env_h2.configure(1.0, 60.0, fs);
+        self.b1_env_h3.configure(1.0, 20.0, fs);
+        self.b1_env_h4.configure(1.0, 11.0, fs);
+        self.b1_env_h5.configure(1.0, 7.0, fs);
         self.b1_micro_f.configure(1.5, 22.0, fs);
         self.b1_micro_s.configure(12.0, 70.0, fs);
         self.b1_micro_pk.configure(2.0, 120.0, fs);
         self.b1_micro_sm.configure(4.0, fs);
+        self.b1_env_vox_h45.configure(35.0, 120.0, fs);
 
         design_cheby2_4_hpf(&mut self.b2_hp, 58.0, 20.0, fs);
         self.b2_em.configure(16.0, fs);
@@ -1543,8 +1547,8 @@ impl DspEngine {
         self.b2_beat.configure(fs);
         self.b2_env_atk_f.configure(1.5, 28.0, fs);
         self.b2_env_atk_s.configure(12.0, 40.0, fs);
-        self.b2_env_h2.configure(1.0, 34.0, fs);
-        self.b2_env_h3.configure(1.0, 16.0, fs);
+        self.b2_env_h2.configure(1.0, 60.0, fs);
+        self.b2_env_h3.configure(1.0, 20.0, fs);
         self.b2_micro_f.configure(1.5, 22.0, fs);
         self.b2_micro_s.configure(12.0, 70.0, fs);
         self.b2_micro_pk.configure(2.0, 120.0, fs);
@@ -1635,6 +1639,7 @@ impl DspEngine {
         self.b1_micro_pk.reset();
         self.b1_micro_sm.reset();
         self.b1_micro_sm.cur = 1.0;
+        self.b1_env_vox_h45.reset();
 
         self.reset_b2_state();
 
@@ -1645,8 +1650,7 @@ impl DspEngine {
         self.kick_e2 = 0.0;
 
         self.post_hpf.reset();
-        self.post_lpf[0].reset();
-        self.post_lpf[1].reset();
+        self.post_lpf.reset();
         self.post_dom_pk.reset();
         self.wet_iso_cached = 1.0;
         self.wet_crest_in_env.reset();
@@ -1804,9 +1808,10 @@ impl DspEngine {
 
     fn update_cutoff_filters(&mut self, fc: f64) {
         let fs = self.fs;
-        // Stage 0: Widened nasal-gated Residual Harmonic Deficit monitor [max(fc, 115) .. min(2.25*fc, 340) Hz]
+        // Stage 0: Causal Residual Harmonic Deficit monitor [max(fc, 115) .. min(2.15*fc, 280) Hz]
+        // 280 Hz cap prevents vocal/snare upper harmonics from falsely ducking pure 808 sub-bass!
         let f_nat_lo = fc.max(115.0);
-        let f_nat_hi = (2.25 * fc).clamp(f_nat_lo + 55.0, 340.0);
+        let f_nat_hi = (2.15 * fc).clamp(f_nat_lo + 55.0, 280.0);
         self.sc_nat_hp.design_butter2_hpf(f_nat_lo, fs);
         self.sc_nat_lp.design_butter2_lpf(f_nat_hi, fs);
 
@@ -1842,14 +1847,13 @@ impl DspEngine {
         self.kick_lp[0].design_butter2_lpf(f_k_hi, fs);
         self.kick_lp[1].design_butter2_lpf(f_k_hi, fs);
 
-        // Stage 3: Low-Dispersion BW2_HP + Steep 4th-order LR4 Anti-Vocal-Spill LPF (275..340 Hz) + Gentle +1.0 dB Pitch Anchor
-        let f_post_lo = (0.88 * fc).max(76.0);
-        let f_post_hi = (V20_POST_LPF_MUL * fc).clamp(275.0, 340.0);
-        let f_dom_pk = (1.65 * fc).clamp(160.0, 270.0);
+        // Stage 3: Wide Open BW2_HP (0.80*fc, >=70) + BW2 Anti-Nasal LPF (2.60*fc, 320..410 Hz) + +3.0 dB Pitch-Dominance Peaking
+        let f_post_lo = (0.80 * fc).max(70.0);
+        let f_post_hi = (V20_POST_LPF_MUL * fc).clamp(320.0, 410.0);
+        let f_dom_pk = (1.55 * fc).clamp(150.0, 275.0);
         self.post_hpf.design_butter2_hpf(f_post_lo, fs);
-        self.post_lpf[0].design_butter2_lpf(f_post_hi, fs);
-        self.post_lpf[1].design_butter2_lpf(f_post_hi, fs);
-        self.post_dom_pk.design_peaking(f_dom_pk, 0.9, 1.0, fs);
+        self.post_lpf.design_butter2_lpf(f_post_hi, fs);
+        self.post_dom_pk.design_peaking(f_dom_pk, 0.9, 3.0, fs);
 
         self.update_quadphase_coefs();
     }
@@ -1956,7 +1960,7 @@ impl DspEngine {
 
         let mut sig = [x_l, x_r];
 
-        // ==================== PRE-EQ BLOCK (NextGen-4 v2.0.0: Stage 0 + 1 + 2 + 3) ====================
+        // ==================== PRE-EQ BLOCK (v0.2.4-alpha V24_Champ_C_p4: Stage 0 + 1 + 2 + 3) ====================
         if self.mode != StageMode::PostEq {
             let xm = 0.5 * (sig[0] + sig[1]);
             let xs = 0.5 * (sig[0] - sig[1]);
@@ -1991,7 +1995,6 @@ impl DspEngine {
             let p_not_piano = 1.0 / (1.0 + ex_pno * ex_pno);
 
             let nasal_press = (e_nas / (e_deep_tot + 0.35 * e_nas + 1e-7)).clamp(0.0, 1.0);
-            let e_nat_eff = e_nat_harm * (1.0 - 0.18 * nasal_press);
 
             // --- Stage 1 (NextGen-4 P1): Causal SAM Excursion-Aware True-Fundamental Extension ---
             let sam_hx = self.sam_hx_est.process(sig);
@@ -2063,15 +2066,15 @@ impl DspEngine {
             let h1_4 = self.qp_c4 * u1_4r - self.qp_s4 * u1_4i;
             let h1_5 = u1_5i;
 
-            // Band-1 Polyphonic Beat/IMD Guard (A4: threshold 1.8/4.2, floors 0.70/0.52/0.34 -> -4.3..-5.0 dB cleaner 2T-IMD!)
+            // Band-1 Polyphonic Beat/IMD Guard (v0.2.4-alpha H2-protecting: thr 10.0/12.0, floors 0.92/0.64/0.48)
             let beat1 = self.b1_beat.process(r1);
-            let b1_ex = (beat1 - 1.8).max(0.0) / 4.2;
+            let b1_ex = (beat1 - 10.0).max(0.0) / 12.0;
             let g_beat1 = 1.0 / (1.0 + b1_ex * b1_ex);
-            let g_b1_h2 = 0.70 + 0.30 * g_beat1;
-            let g_b1_h3 = 0.52 + 0.48 * g_beat1;
-            let g_b1_h45 = 0.34 + 0.66 * g_beat1;
+            let g_b1_h2 = 0.92 + 0.08 * g_beat1;
+            let g_b1_h3 = 0.64 + 0.36 * g_beat1;
+            let g_b1_h45 = 0.48 + 0.52 * g_beat1;
 
-            // Pure Scheme A Ultimate (Champ1_Tight34): Full 808 H2 + Crisp Upper Decay (34/16/10/6.5 ms)
+            // v0.2.4-alpha V24_Champ_C_p4: Lush body + crisp attack differential decay (60/20/11/7 ms)
             // Threshold 1.04 guarantees exact 0.0 onset on ANY steady-state sine (zero level drift!), full 1.0 on drum hits!
             let atk1_f = self.b1_env_atk_f.process(r1);
             let atk1_s = self.b1_env_atk_s.process(r1);
@@ -2081,23 +2084,24 @@ impl DspEngine {
             let eh4 = self.b1_env_h4.process(onset1);
             let eh5 = self.b1_env_h5.process(onset1);
             let small_spk = ((self.fc_cur - 110.0) / 70.0).clamp(0.0, 1.0);
-            let m2_sus = 0.88;
-            let m2_atk = 1.38;
+            let m2_sus = 1.02;
+            let m2_atk = 1.30;
+            let m3_atk = 1.46;
             let m2_dyn = m2_sus + (m2_atk - m2_sus) * eh2;
-            let m3_sus = 0.60 + 0.14 * small_spk;
-            let m4_sus = 0.44 + 0.18 * small_spk;
-            let m5_sus = 0.28 + 0.18 * small_spk;
-            let m3_dyn = m3_sus + (1.52 - m3_sus) * eh3;
-            let m4_dyn = m4_sus + (1.58 - m4_sus) * eh4;
-            let m5_dyn = m5_sus + (1.62 - m5_sus) * eh5;
+            let m3_sus = 0.72 + 0.16 * small_spk;
+            let m4_sus = 0.54 + 0.22 * small_spk;
+            let m5_sus = 0.38 + 0.26 * small_spk;
+            let m3_dyn = m3_sus + (m3_atk - m3_sus) * eh3;
+            let m4_dyn = m4_sus + (1.48 - m4_sus) * eh4;
+            let m5_dyn = m5_sus + (1.52 - m5_sus) * eh5;
 
-            // Balanced Inter-Note Micro-Silence Elasticity (10% deadzone -> exact 0 dB steady drift, +2.8/-2.8 dB elastic bounce!)
+            // Soft Inter-Note Micro-Silence Elasticity (v0.2.4-alpha: 8% deadzone, +0.28 / -0.20)
             let mf = self.b1_micro_f.process(r1);
             let ms_e = self.b1_micro_s.process(r1);
             let mpk = self.b1_micro_pk.process(r1);
             let d_atk_m = ((mf / (ms_e + 0.006) - 1.04) / 0.55).clamp(0.0, 1.0);
-            let s_tail_m = (((mpk - mf) / mpk.max(1e-4) - 0.10).max(0.0) / 0.90).clamp(0.0, 1.0);
-            let g_micro = self.b1_micro_sm.process(fast_exp_small(0.32 * d_atk_m - 0.32 * (1.0 - d_atk_m) * s_tail_m));
+            let s_tail_m = (((mpk - mf) / mpk.max(1e-4) - 0.08).max(0.0) / 0.92).clamp(0.0, 1.0);
+            let g_micro = self.b1_micro_sm.process(fast_exp_small(0.28 * d_atk_m - 0.20 * (1.0 - d_atk_m) * s_tail_m));
 
             self.b1_eslow = if r1 > self.b1_eslow {
                 self.a_atk_slow * self.b1_eslow + (1.0 - self.a_atk_slow) * r1
@@ -2122,22 +2126,26 @@ impl DspEngine {
             } else {
                 self.b1_ctrl_rem -= 1;
             }
-            // Causal Residual Harmonic Deficit Guard (floor 0.55, thr 0.38, nasal-gated widened band -> clean rich bass + full 808!)
-            let nat_ratio = e_nat_eff / (self.b1_eslow + 1e-5);
-            let ex_nat = (nat_ratio - 0.38).max(0.0) / 0.65;
-            let g_deficit = 0.55 + 0.45 / (1.0 + ex_nat * ex_nat);
+            // Causal Residual Harmonic Deficit Guard (v0.2.4-alpha: floor 0.78, thr 0.45, direct e_nat_harm capped at 280 Hz)
+            let nat_ratio = e_nat_harm / (self.b1_eslow + 1e-5);
+            let ex_nat = (nat_ratio - 0.45).max(0.0) / 0.65;
+            let g_deficit = 0.78 + 0.22 / (1.0 + ex_nat * ex_nat);
 
             let sub_frac = (e_dm / (0.55 * self.b1_eslow + 1e-6)).clamp(0.0, 1.0);
             let g_ho_b1 = g_ho_upper + sub_frac * (1.0 - g_ho_upper);
             let g_n1_3 = 1.0 / (1.0 + 0.35 * V13_NASAL_DUCK * nasal_press);
             let g_n1_4 = 1.0 / (1.0 + 0.75 * V13_NASAL_DUCK * nasal_press);
+            // Vocal-aware H4/H5-only trim (reuses e_frm 320-3200 Hz, 35/120 ms slew; H2/H3 strictly 1.000!)
+            let v_occ = ((e_frm / (self.b1_eslow + 0.015) - 0.50) / 1.50).clamp(0.0, 1.0);
+            let v_sl = self.b1_env_vox_h45.process(v_occ);
+            let g_vh45 = V24_VOX_H45_FLOOR + (1.0 - V24_VOX_H45_FLOOR) * (1.0 - v_sl);
             let h1 = (0.82 * w2_b * C_SQ * g_b1_h2 * m2_dyn) * u1_2r
                 + (0.98 * w3_b * C_CU * g_n1_3 * g_b1_h3 * m3_dyn) * h1_3
-                + (1.05 * w4_b * C_Q4 * g_n1_4 * g_b1_h45 * m4_dyn) * h1_4
-                + (1.05 * w5_1 * C_Q5 * g_n1_4 * g_b1_h45 * m5_dyn) * h1_5;
+                + (1.05 * w4_b * C_Q4 * g_n1_4 * g_b1_h45 * g_vh45 * m4_dyn) * h1_4
+                + (1.05 * w5_1 * C_Q5 * g_n1_4 * g_b1_h45 * g_vh45 * m5_dyn) * h1_5;
             let y_b1 = (r1 * self.b1_genv_cached * g_ms1 * p_not_piano * p_sub2 * g_ho_b1 * g_deficit * g_micro) * h1;
 
-            // Band 2: Upper Bass [58 .. min(fc, 122) Hz] paired [xm, xs] (Cheby2-4 HP + LR4 LP + full Q弹 elasticity!)
+            // Band 2: Upper Bass [58 .. min(fc, 116) Hz] paired [xm, xs] (Cheby2-4 HP + LR4 LP + matched lush body)
             let mut y_b2 = 0.0;
             let mut r2_cur = 0.0;
             if self.b2_active {
@@ -2179,25 +2187,25 @@ impl DspEngine {
                 let g_gate2 = e2s_sq / (e2s_sq + E_GATE_B2_SQ);
                 let g_n2_3 = 1.0 / (1.0 + 1.25 * V13_NASAL_DUCK * nasal_press);
 
-                // Fixed Band-2 residual-deficit denominator: uses max(b1_eslow, b2_eslow) so upper-bass notes aren't falsely clamped!
-                let nr2 = e_nat_eff / (self.b1_eslow.max(self.b2_eslow) + 1e-5);
-                let ex2 = (nr2 - 0.38).max(0.0) / 0.65;
-                let g_def_b2 = 0.55 + 0.45 / (1.0 + ex2 * ex2);
+                // Fixed Band-2 residual-deficit denominator: uses max(b1_eslow, b2_eslow) with v0.2.4-alpha thr 0.45 / floor 0.78!
+                let nr2 = e_nat_harm / (self.b1_eslow.max(self.b2_eslow) + 1e-5);
+                let ex2 = (nr2 - 0.45).max(0.0) / 0.65;
+                let g_def_b2 = 0.78 + 0.22 / (1.0 + ex2 * ex2);
 
-                // Band-2 Differential Harmonic Decay + Micro-Silence Elasticity (Champ1_Tight34!)
+                // Band-2 Differential Harmonic Decay + Micro-Silence Elasticity (matched to Band 1 v0.2.4-alpha)
                 let atk2_f = self.b2_env_atk_f.process(r2);
                 let atk2_s = self.b2_env_atk_s.process(r2);
                 let onset2 = ((atk2_f / (atk2_s + 0.006) - 1.04) / 0.55).clamp(0.0, 1.0);
                 let e2_h2 = self.b2_env_h2.process(onset2);
                 let e2_h3 = self.b2_env_h3.process(onset2);
                 let m2_b2 = m2_sus + (m2_atk - m2_sus) * e2_h2;
-                let m3_b2 = m3_sus + (1.52 - m3_sus) * e2_h3;
+                let m3_b2 = m3_sus + (m3_atk - m3_sus) * e2_h3;
                 let mf2 = self.b2_micro_f.process(r2);
                 let ms2 = self.b2_micro_s.process(r2);
                 let mpk2 = self.b2_micro_pk.process(r2);
                 let d_atk2 = ((mf2 / (ms2 + 0.006) - 1.04) / 0.55).clamp(0.0, 1.0);
-                let s_tail2 = (((mpk2 - mf2) / mpk2.max(1e-4) - 0.10).max(0.0) / 0.90).clamp(0.0, 1.0);
-                let g_micro2 = self.b2_micro_sm.process(fast_exp_small(0.32 * d_atk2 - 0.32 * (1.0 - d_atk2) * s_tail2));
+                let s_tail2 = (((mpk2 - mf2) / mpk2.max(1e-4) - 0.08).max(0.0) / 0.92).clamp(0.0, 1.0);
+                let g_micro2 = self.b2_micro_sm.process(fast_exp_small(0.28 * d_atk2 - 0.20 * (1.0 - d_atk2) * s_tail2));
 
                 let h2 = (0.85 * w2_b * C_SQ * m2_b2) * u2_2r
                     - (0.45 * w3_b * C_CU * g_beat2 * g_n2_3 * m3_b2) * u2_3i;
@@ -2237,8 +2245,10 @@ impl DspEngine {
                         1.0
                     };
                     let edkf2 = e_dk_f * e_dk_f;
-                    let g_gate_k = edkf2 / (edkf2 + E_GATE_B2_SQ);
-                    let g_kick_tr = kick_onset * p_sub2 * p_not_piano * (m_frac1 * m_frac1) * g_gate_k;
+                    let g_gate_k = edkf2 / (edkf2 + E_GATE_K_SQ);
+                    let m_f2 = m_frac1 * m_frac1;
+                    let m_f4 = m_f2 * m_f2; // RT-safe m_frac1^4 Rhodes-rejection gate
+                    let g_kick_tr = kick_onset * p_sub2 * p_not_piano * m_f4 * g_gate_k;
                     let inv_dk = 1.0 / dk;
                     let ukr = xkr * inv_dk;
                     let uki = xki * inv_dk;
@@ -2253,14 +2263,13 @@ impl DspEngine {
                 }
             }
 
-            // --- Stage 3: Low-Dispersion BW2_HP + Steep 4th-order LR4 Anti-Vocal-Spill LPF (275..340 Hz) + +1.0 dB Anchor ---
+            // --- Stage 3: Wide Open BW2_HP (0.80*fc, >=70) + BW2 Anti-Nasal LPF (2.60*fc, 320..410 Hz) + +3.0 dB Pitch Anchor ---
             let wet_sum = y_b1 + y_b2 + y_kick;
             let w_hp = self.post_hpf.process(wet_sum);
-            let w_lp0 = self.post_lpf[0].process(w_hp);
-            let w_lp = self.post_lpf[1].process(w_lp0);
+            let w_lp = self.post_lpf.process(w_hp);
             let mut w_post = self.post_dom_pk.process(w_lp) * (self.bass_cur * V13_WET_SCALE);
 
-            // Zero-Loss Relative Wet Crest Guard (1.35x):
+            // Zero-Loss Relative Wet Crest Guard (2.05x, re-centered for v0.2.4-alpha +3.0 dB wide BW2 Stage 3):
             //   - Exact 1.000 on steady-state bass / 808 / pure sines (0.00 dB added THD across Warmth 0..100%)
             //   - Smoothly tames freak multi-branch (B1+B2+Kick) in-phase voltage spikes without touching virtual bass loudness!
             if self.b1_ctrl_rem == 7 {
